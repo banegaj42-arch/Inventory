@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Inventory Machine</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f6f8fa; color: #1f2328; }
+  header { background: #0969da; color: white; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  header h1 { font-size: 18px; }
+  .header-actions button { margin-left: 8px; }
+  main { max-width: 900px; margin: 20px auto; padding: 0 16px; }
+  section { background: white; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 16px; margin-bottom: 12px; color: #24292f; }
+  input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 14px; margin-bottom: 8px; font-family: inherit; }
+  button { background: #0969da; color: white; border: none; border-radius: 6px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #0860ca; }
+  button.secondary { background: #6e7781; }
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .card { border: 1px solid #d0d7de; border-radius: 6px; padding: 12px; background: #f6f8fa; }
+  .card h3 { font-size: 15px; margin-bottom: 4px; }
+  .card .sku { font-size: 11px; color: #6e7781; font-family: monospace; }
+  .card .price { font-weight: 600; margin-top: 6px; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 10px; margin-top: 6px; }
+  .badge.ok { background: #dafbe1; color: #116329; }
+  .badge.low { background: #fff8c5; color: #7d4e00; }
+  .badge.out { background: #ffebe9; color: #a40e26; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 120px; }
+  #chat-btn { position: fixed; bottom: 20px; right: 20px; width: 56px; height: 56px; border-radius: 50%; background: #0969da; color: white; font-size: 24px; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.25); z-index: 100; }
+  #chat-panel { position: fixed; bottom: 90px; right: 20px; width: 340px; max-width: calc(100vw - 40px); height: 420px; background: white; border-radius: 12px; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgba(0,0,0,.2); display: none; flex-direction: column; overflow: hidden; z-index: 100; }
+  #chat-panel.open { display: flex; }
+  #chat-header { background: #0969da; color: white; padding: 10px 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  #chat-messages { flex: 1; overflow-y: auto; padding: 10px; font-size: 14px; }
+  .msg { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; max-width: 85%; word-wrap: break-word; }
+  .msg.user { background: #0969da; color: white; margin-left: auto; }
+  .msg.assistant { background: #f6f8fa; color: #1f2328; }
+  #chat-input-row { display: flex; border-top: 1px solid #d0d7de; }
+  #chat-input { border: none; flex: 1; padding: 10px; margin: 0; border-radius: 0; }
+  #chat-send { border-radius: 0; padding: 10px 16px; }
+  .hidden { display: none !important; }
+  .small { font-size: 12px; color: #6e7781; }
+  #toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #1f2328; color: white; padding: 10px 18px; border-radius: 6px; font-size: 13px; z-index: 200; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📦 Inventory Machine</h1>
+  <div class="header-actions">
+    <span id="user-label" class="small" style="color:#fff"></span>
+    <button id="btn-login" class="secondary">Login</button>
+    <button id="btn-logout" class="hidden secondary">Logout</button>
+  </div>
+</header>
+
+<main>
+  <section id="auth-section">
+    <h2>🔐 Login / Register</h2>
+    <div class="row">
+      <input id="auth-email" type="email" placeholder="Email" />
+      <input id="auth-password" type="password" placeholder="Password" />
+      <select id="auth-role">
+        <option value="customer">Customer</option>
+        <option value="staff">Staff</option>
+        <option value="admin">Admin</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="btn-register" class="secondary">Register</button>
+      <button id="btn-login-submit">Login</button>
+    </div>
+    <p class="small" style="margin-top:8px;">First time? Register with role <b>Admin</b> to add products.</p>
+  </section>
+
+  <section>
+    <h2>🔍 Find Products</h2>
+    <div class="row">
+      <input id="search-input" type="text" placeholder="Search by name or SKU… (press / to focus)" />
+      <input id="category-input" type="text" placeholder="Filter by category" />
+    </div>
+    <div id="products-grid" class="grid" style="margin-top:12px;"></div>
+  </section>
+
+  <section id="admin-section" class="hidden">
+    <h2>➕ Add Product (Admin)</h2>
+    <div class="row">
+      <input id="p-sku" placeholder="SKU (e.g. ABC001)" />
+      <input id="p-name" placeholder="Product name" />
+      <input id="p-category" placeholder="Category" />
+      <input id="p-price" type="number" placeholder="Price" />
+      <input id="p-quantity" type="number" placeholder="Quantity" />
+      <input id="p-reorder" type="number" placeholder="Reorder level (default 10)" />
+    </div>
+    <button id="btn-add-product">Add Product</button>
+  </section>
+
+  <section>
+    <h2>✉️ Contact Us</h2>
+    <input id="c-name" placeholder="Your name" />
+    <input id="c-email" type="email" placeholder="Your email" />
+    <input id="c-subject" placeholder="Subject" />
+    <textarea id="c-body" rows="3" placeholder="Message"></textarea>
+    <button id="btn-contact">Send Message</button>
+    <p class="small" style="margin-top:8px;">Or <a href="https://wa.me/237000000000?text=Hi%20I%20have%20a%20question" target="_blank">chat on WhatsApp</a></p>
+  </section>
+</main>
+
+<button id="chat-btn" title="Chat with us">💬</button>
+<div id="chat-panel">
+  <div id="chat-header">
+    <span>AI Assistant</span>
+    <span id="chat-close" style="cursor:pointer;">✕</span>
+  </div>
+  <div id="chat-messages">
+    <div class="msg assistant">Hi! Ask me things like "Do you have Blue Mug?" or "How much is ABC001?"</div>
+  </div>
+  <div id="chat-input-row">
+    <input id="chat-input" placeholder="Type a message…" />
+    <button id="chat-send">Send</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let token = localStorage.getItem('token') || '';
+let role = localStorage.getItem('role') || '';
+let userEmail = localStorage.getItem('email') || '';
+
+const $ = (id) => document.getElementById(id);
+const toast = (msg) => {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: 'Bearer ' + token }),
+      ...opts.headers
+    }
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function renderAuth() {
+  if (token) {
+    $('auth-section').classList.add('hidden');
+    $('btn-login').classList.add('hidden');
+    $('btn-logout').classList.remove('hidden');
+    $('user-label').textContent = userEmail + ' (' + role + ')';
+    $('admin-section').classList.toggle('hidden', !['admin','staff'].includes(role));
+  } else {
+    $('auth-section').classList.remove('hidden');
+    $('btn-login').classList.remove('hidden');
+    $('btn-logout').classList.add('hidden');
+    $('user-label').textContent = '';
+    $('admin-section').classList.add('hidden');
+  }
+}
+
+$('btn-register').onclick = async () => {
+  try {
+    await api('/api/auth/register', { method:'POST', body: JSON.stringify({
+      email: $('auth-email').value, password: $('auth-password').value, role: $('auth-role').value
+    })});
+    toast('Registered! Now log in.');
+  } catch (e) { toast(e.message); }
+};
+
+$('btn-login-submit').onclick = async () => {
+  try {
+    const d = await api('/api/auth/login', { method:'POST', body: JSON.stringify({
+      email: $('auth-email').value, password: $('auth-password').value
+    })});
+    token = d.token; role = d.role; userEmail = d.email;
+    localStorage.setItem('token', token);
+    localStorage.setItem('role', role);
+    localStorage.setItem('email', userEmail);
+    renderAuth(); toast('Logged in');
+  } catch (e) { toast(e.message); }
+};
+
+$('btn-logout').onclick = () => {
+  token = ''; role = ''; userEmail = '';
+  localStorage.removeItem('token'); localStorage.removeItem('role'); localStorage.removeItem('email');
+  renderAuth(); toast('Logged out');
+};
+
+$('btn-login').onclick = () => $('auth-email').focus();
+
+async function loadProducts() {
+  const q = $('search-input').value.trim();
+  const c = $('category-input').value.trim();
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (c) params.set('category', c);
+  const products = await api('/api/products?' + params.toString());
+  const grid = $('products-grid');
+  if (!products.length) { grid.innerHTML = '<p class="small">No products found.</p>'; return; }
+  grid.innerHTML = products.map(p => {
+    const status = p.quantity <= 0 ? 'out' : (p.quantity <= p.reorder_level ? 'low' : 'ok');
+    const label = p.quantity <= 0 ? 'Out of stock' : (p.quantity <= p.reorder_level ? 'Only ' + p.quantity + ' left' : 'In stock: ' + p.quantity);
+    return '<div class="card"><div class="sku">' + p.sku + '</div><h3>' + p.name + '</h3><div class="small">' + (p.category || 'Uncategorized') + '</div><div class="price">$' + Number(p.price).toFixed(2) + '</div><span class="badge ' + status + '">' + label + '</span></div>';
+  }).join('');
+}
+
+let searchTimer;
+$('search-input').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadProducts, 300); };
+$('category-input').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadProducts, 300); };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+    e.preventDefault(); $('search-input').focus();
+  }
+});
+
+$('btn-add-product').onclick = async () => {
+  try {
+    await api('/api/products', { method:'POST', body: JSON.stringify({
+      sku: $('p-sku').value, name: $('p-name').value, category: $('p-category').value,
+      price: Number($('p-price').value), quantity: Number($('p-quantity').value),
+      reorder_level: Number($('p-reorder').value || 10)
+    })});
+    toast('Product added');
+    ['p-sku','p-name','p-category','p-price','p-quantity','p-reorder'].forEach(id => $(id).value = '');
+    loadProducts();
+  } catch (e) { toast(e.message); }
+};
+
+$('btn-contact').onclick = async () => {
+  try {
+    await api('/api/contact', { method:'POST', body: JSON.stringify({
+      name: $('c-name').value, email: $('c-email').value, subject: $('c-subject').value, body: $('c-body').value
+    })});
+    toast('Message sent!');
+    ['c-name','c-email','c-subject','c-body'].forEach(id => $(id).value = '');
+  } catch (e) { toast(e.message || 'Contact failed'); }
+};
+
+const chatPanel = $('chat-panel');
+$('chat-btn').onclick = () => { chatPanel.classList.toggle('open'); $('chat-input').focus(); };
+$('chat-close').onclick = () => chatPanel.classList.remove('open');
+
+function addMsg(role, text) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.textContent = text;
+  $('chat-messages').appendChild(div);
+  $('chat-messages').scrollTop = $('chat-messages').scrollHeight;
+}
+
+async function sendChat() {
+  const input = $('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+  addMsg('user', text);
+  input.value = '';
+  try {
+    const d = await api('/api/chat', { method:'POST', body: JSON.stringify({ message: text }) });
+    addMsg('assistant', d.reply || '…');
+  } catch (e) { addMsg('assistant', 'Sorry, something went wrong.'); }
+}
+$('chat-send').onclick = sendChat;
+$('chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+
+renderAuth();
+loadProducts();
+</script>
+</body>
+</html>
